@@ -12,10 +12,9 @@ import {
   defineMcpClientConnection,
   defineOpenAPIConnection,
 } from "#public/connections/index.js";
-import { defineInlineAgent as defineAgent } from "#hosts/runtime/blueprint.js";
 import { memory } from "#hosts/runtime/fenced-strategy.js";
 import { createFetchHandler } from "#hosts/runtime/fetch-handler.js";
-import { createRuntime } from "#hosts/runtime/server-runtime.js";
+import { createAgent } from "#hosts/runtime/server-runtime.js";
 import { vercel } from "#hosts/runtime/world-strategy.js";
 import { normalizeAgentDefinition } from "#internal/authored-definition/core.js";
 import { createScriptedModel } from "#testing/scripted-model.js";
@@ -24,7 +23,7 @@ import { z } from "#compiled/zod/index.js";
 
 const dirs: string[] = [];
 const servers: Server[] = [];
-const runtimes: ReturnType<typeof createRuntime>[] = [];
+const runtimes: ReturnType<typeof createAgent>[] = [];
 const closedRuntimes = new WeakSet<object>();
 
 const mktemp = (prefix: string) => {
@@ -33,11 +32,11 @@ const mktemp = (prefix: string) => {
   return dir;
 };
 
-function trackRuntime(runtime: ReturnType<typeof createRuntime>): void {
+function trackRuntime(runtime: ReturnType<typeof createAgent>): void {
   runtimes.push(runtime);
 }
 
-async function closeRuntime(runtime: ReturnType<typeof createRuntime>): Promise<void> {
+async function closeRuntime(runtime: ReturnType<typeof createAgent>): Promise<void> {
   if (closedRuntimes.has(runtime)) return;
   closedRuntimes.add(runtime);
   await runtime.close();
@@ -141,8 +140,8 @@ describe("inline connections and OAuth callback parity on createRuntime", () => 
       return "Acme is on the enterprise plan with 42 seats.";
     });
 
-    const rt = createRuntime({
-      agent: defineAgent({
+    const rt = createAgent(
+      {
         connections: {
           crm: defineOpenAPIConnection({
             baseUrl: api.baseUrl,
@@ -153,9 +152,9 @@ describe("inline connections and OAuth callback parity on createRuntime", () => 
         instructions: "Use the CRM connection.",
         model: scripted.model,
         modelContextWindowTokens: 128_000,
-      }),
-      sessions: memory(),
-    });
+      },
+      { storage: memory() },
+    );
     trackRuntime(rt);
 
     const result = await (await rt.session("s-conn").send("Look up acme")).result();
@@ -219,15 +218,15 @@ describe("inline connections and OAuth callback parity on createRuntime", () => 
       return "Authenticated CRM fetch complete: enterprise.";
     });
 
-    const rt = createRuntime({
-      agent: defineAgent({
+    const rt = createAgent(
+      {
         connections: { crm: crmConnection },
         instructions: "Look up CRM accounts.",
         model: scripted.model,
         modelContextWindowTokens: 128_000,
-      }),
-      sessions: memory(),
-    });
+      },
+      { storage: memory() },
+    );
     trackRuntime(rt);
 
     const handler = createFetchHandler(rt, {
@@ -342,16 +341,15 @@ describe("inline connections and OAuth callback parity on createRuntime", () => 
       return "World OAuth complete.";
     });
 
-    const rt = createRuntime({
-      agent: defineAgent({
+    const rt = createAgent(
+      {
         connections: { crm: crmConnection },
         instructions: "Look up CRM accounts.",
         model: scripted.model,
         modelContextWindowTokens: 128_000,
-      }),
-      callbackBaseUrl: "https://world-app.test",
-      sessions: vercel({ dataDir }),
-    });
+      },
+      { callbackBaseUrl: "https://world-app.test", storage: vercel({ dataDir }) },
+    );
     trackRuntime(rt);
 
     const handler = createFetchHandler(rt, { public: true });
@@ -454,8 +452,8 @@ describe("inline connections and OAuth callback parity on createRuntime", () => 
       subject: "user_bob",
     };
 
-    const rt = createRuntime({
-      agent: defineAgent({
+    const rt = createAgent(
+      {
         connections: { crm },
         instructions: "Confirm then fetch account.",
         model: scripted.model,
@@ -479,9 +477,9 @@ describe("inline connections and OAuth callback parity on createRuntime", () => 
             inputSchema: z.object({ id: z.string() }),
           }),
         },
-      }),
-      sessions: memory(),
-    });
+      },
+      { storage: memory() },
+    );
     trackRuntime(rt);
 
     const parked = await (
@@ -514,8 +512,8 @@ describe("inline connections and OAuth callback parity on createRuntime", () => 
       spec: CRM_OPENAPI_SPEC,
     });
 
-    const deniedRuntime = createRuntime({
-      agent: defineAgent({
+    const deniedRuntime = createAgent(
+      {
         approval: ({ toolName }) =>
           toolName === "crm__getAccount"
             ? { reason: "Connection writes blocked", type: "denied" }
@@ -540,9 +538,9 @@ describe("inline connections and OAuth callback parity on createRuntime", () => 
           "Blocked as expected.",
         ]).model,
         modelContextWindowTokens: 128_000,
-      }),
-      sessions: memory(),
-    });
+      },
+      { storage: memory() },
+    );
     trackRuntime(deniedRuntime);
     const deniedResult = await (
       await deniedRuntime.session("s-conn-deny").send("Get acme")
@@ -551,8 +549,8 @@ describe("inline connections and OAuth callback parity on createRuntime", () => 
     expect(api.receivedHeaders).toEqual([]);
     await closeRuntime(deniedRuntime);
 
-    const gatedRuntime = createRuntime({
-      agent: defineAgent({
+    const gatedRuntime = createAgent(
+      {
         approval: ({ toolName }) => (toolName === "crm__getAccount" ? "user-approval" : "approved"),
         connections: { crm: crmConnection },
         instructions: "Lookup account.",
@@ -574,9 +572,9 @@ describe("inline connections and OAuth callback parity on createRuntime", () => 
           "Fetched after approval.",
         ]).model,
         modelContextWindowTokens: 128_000,
-      }),
-      sessions: memory(),
-    });
+      },
+      { storage: memory() },
+    );
     trackRuntime(gatedRuntime);
     const parked = await (await gatedRuntime.session("s-conn-approve").send("Get acme")).result();
     expect(parked.status).toBe("awaiting-input");
@@ -654,8 +652,8 @@ describe("inline connections and OAuth callback parity on createRuntime", () => 
       "Done B.",
     ]);
 
-    const rtA = createRuntime({
-      agent: defineAgent({
+    const rtA = createAgent(
+      {
         connections: {
           shared: defineMcpClientConnection({
             auth: {
@@ -668,12 +666,12 @@ describe("inline connections and OAuth callback parity on createRuntime", () => 
         instructions: "Search tools.",
         model: modelA.model,
         modelContextWindowTokens: 128_000,
-      }),
-      sessions: memory(),
-    });
+      },
+      { storage: memory() },
+    );
     trackRuntime(rtA);
-    const rtB = createRuntime({
-      agent: defineAgent({
+    const rtB = createAgent(
+      {
         connections: {
           shared: defineMcpClientConnection({
             auth: {
@@ -686,9 +684,9 @@ describe("inline connections and OAuth callback parity on createRuntime", () => 
         instructions: "Search tools.",
         model: modelB.model,
         modelContextWindowTokens: 128_000,
-      }),
-      sessions: memory(),
-    });
+      },
+      { storage: memory() },
+    );
     trackRuntime(rtB);
 
     try {
