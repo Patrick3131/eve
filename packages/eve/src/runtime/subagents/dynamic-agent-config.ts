@@ -144,7 +144,7 @@ function parentProviderModel(
   definition: unknown,
 ): DynamicSubagentModelReference | undefined {
   if (!inheritsParentModel(definition)) return undefined;
-  const parent = currentModel(state);
+  const parent = currentModel(state) ?? compiledBundleOf(state)?.turnAgent.model;
   if (parent?.source === undefined) return undefined;
   const { liveModelId: _liveModelId, reasoning: _reasoning, ...reference } = parent;
   return {
@@ -156,6 +156,6 @@ function parentProviderModel(
 
 function parentContextWindow(state: ContextAccessor, model: unknown): number | undefined {
   if (typeof model !== "string") return undefined;
-  const parent = currentModel(state);
+  const parent = currentModel(state) ?? compiledBundleOf(state)?.turnAgent.model;
   return parent?.id === model ? parent.contextWindowTokens : undefined;
 }
