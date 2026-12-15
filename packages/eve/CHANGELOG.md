@@ -1,5 +1,13 @@
 # eve
 
+## 1.14.1
+
+Released 2026-12-15 · [Compare with 1.14.0](https://github.com/vercel/eve/compare/eve%401.14.0...eve%401.14.1)
+
+### Bug Fixes
+
+- Distinguish AI Gateway user, team, project, API key, and generic entity budget refusals in semantic error summaries instead of reporting all `quota_for_entity_exceeded` errors as a project budget failure. ([#7857](https://github.com/vercel/eve/pull/7857))
+
 ## 1.14.0
 
 Released 2026-12-14 · [Compare with 1.13.0](https://github.com/vercel/eve/compare/eve%401.13.0...eve%401.14.0)
